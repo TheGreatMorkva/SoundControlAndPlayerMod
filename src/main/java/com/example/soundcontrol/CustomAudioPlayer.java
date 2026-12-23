@@ -7,6 +7,8 @@ import javax.sound.sampled.Clip;
 import javax.sound.sampled.DataLine;
 import javax.sound.sampled.FloatControl;
 import java.io.File;
+import java.io.BufferedInputStream;
+import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -27,39 +29,66 @@ public final class CustomAudioPlayer {
     private CustomAudioPlayer() {}
 
     public static synchronized void play(final File file) {
-        final long request = REQUEST.incrementAndGet();
+        final long request = beginRequest();
+        LOADER.submit(() -> {
+            try (AudioInputStream source = AudioSystem.getAudioInputStream(file)) {
+                decodeAndStart(source, request, file.toString());
+            } catch (Exception e) {
+                markFailed(request, file.toString(), e);
+            }
+        });
+    }
+
+    /** Plays a Minecraft resource stream without routing it through SoundHandler/Master volume. */
+    public static synchronized void play(final InputStream input, final String description) {
+        final long request = beginRequest();
+        LOADER.submit(() -> {
+            try (InputStream owned = new BufferedInputStream(input);
+                 AudioInputStream source = AudioSystem.getAudioInputStream(owned)) {
+                decodeAndStart(source, request, description);
+            } catch (Exception e) {
+                markFailed(request, description, e);
+            }
+        });
+    }
+
+    private static long beginRequest() {
+        long request = REQUEST.incrementAndGet();
         closeClip();
         failed = false;
         loading = true;
-        LOADER.submit(() -> {
-            Clip created = null;
-            try (AudioInputStream source = AudioSystem.getAudioInputStream(file)) {
-                AudioFormat base = source.getFormat();
-                AudioFormat pcm = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED,
-                        base.getSampleRate(), 16, base.getChannels(), base.getChannels() * 2,
-                        base.getSampleRate(), false);
-                try (AudioInputStream decoded = AudioSystem.getAudioInputStream(pcm, source)) {
-                    DataLine.Info info = new DataLine.Info(Clip.class, pcm);
-                    created = (Clip) AudioSystem.getLine(info);
-                    created.open(decoded);
-                }
-                synchronized (CustomAudioPlayer.class) {
-                    if (request != REQUEST.get()) {
-                        created.close();
-                        return;
-                    }
-                    clip = created;
-                    applyVolume();
-                    created.start();
-                }
-            } catch (Exception e) {
-                if (request == REQUEST.get()) failed = true;
-                SoundControlMod.LOGGER.warn("Could not play custom audio file: {}", file, e);
-                if (created != null) created.close();
-            } finally {
-                if (request == REQUEST.get()) loading = false;
+        return request;
+    }
+
+    private static void decodeAndStart(AudioInputStream source, long request, String description) throws Exception {
+        AudioFormat base = source.getFormat();
+        AudioFormat pcm = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED,
+                base.getSampleRate(), 16, base.getChannels(), base.getChannels() * 2,
+                base.getSampleRate(), false);
+        Clip created = null;
+        try (AudioInputStream decoded = AudioSystem.getAudioInputStream(pcm, source)) {
+            DataLine.Info info = new DataLine.Info(Clip.class, pcm);
+            created = (Clip) AudioSystem.getLine(info);
+            created.open(decoded);
+        }
+        synchronized (CustomAudioPlayer.class) {
+            if (request != REQUEST.get()) {
+                created.close();
+                return;
             }
-        });
+            clip = created;
+            applyVolume();
+            created.start();
+        }
+        loading = false;
+    }
+
+    private static void markFailed(long request, String description, Exception e) {
+        if (request == REQUEST.get()) {
+            failed = true;
+            loading = false;
+        }
+        SoundControlMod.LOGGER.warn("Could not play audio: {}", description, e);
     }
 
     public static synchronized void stop() {

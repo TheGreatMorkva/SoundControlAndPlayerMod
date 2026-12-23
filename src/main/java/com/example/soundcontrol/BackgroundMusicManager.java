@@ -2,7 +2,6 @@ package com.example.soundcontrol;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
-import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvent;
@@ -20,8 +19,10 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
 import java.io.File;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.IdentityHashMap;
 
 public final class BackgroundMusicManager {
     public static final BackgroundMusicManager INSTANCE = new BackgroundMusicManager();
@@ -40,11 +41,14 @@ public final class BackgroundMusicManager {
     private boolean playing;
     private LoopMode loopMode = LoopMode.LOOP_ALL;
     private float volume = 1.0F;
-    private boolean suppressVanillaMusic = true;
     private int startGraceTicks;
     private boolean currentSoundObserved;
     private boolean currentIsCustom;
     private final Map<ResourceLocation, File> customFiles = new HashMap<ResourceLocation, File>();
+    // Music sources observed through PlaySoundEvent, tracked by identity so we can
+    // stop already-running menu/mod music when the player takes exclusive control.
+    private final Set<ISound> externalMusicSounds =
+            Collections.newSetFromMap(new IdentityHashMap<ISound, Boolean>());
 
     private BackgroundMusicManager() {}
 
@@ -152,31 +156,71 @@ public final class BackgroundMusicManager {
         }
 
         stop();
+        stopExternalMusic();
         File customFile = customFiles.get(id);
+        currentTrack = id;
+        currentSound = null;
+        currentIsCustom = true; // All player audio uses the independent Java Sound output.
+        currentSoundObserved = true;
+        playing = true;
+        CustomAudioPlayer.setVolume(volume);
         if (customFile != null) {
-            currentTrack = id;
-            currentIsCustom = true;
-            currentSound = null;
-            playing = true;
-            currentSoundObserved = true;
-            CustomAudioPlayer.setVolume(volume);
             CustomAudioPlayer.play(customFile);
             return;
         }
-        currentIsCustom = false;
+
         SoundEvent event = ForgeRegistries.SOUND_EVENTS.getValue(id);
         ResourceLocation soundName = event == null ? id : event.getSoundName();
-        SoundCategory category = id.getResourcePath().toLowerCase(Locale.ROOT).startsWith("music.")
-                || id.getResourcePath().toLowerCase(Locale.ROOT).startsWith("music/")
-                ? SoundCategory.MUSIC : SoundCategory.RECORDS;
+        try {
+            ResourceLocation audioResource = resolveAudioResource(soundName);
+            InputStream stream = Minecraft.getMinecraft().getResourceManager()
+                    .getResource(audioResource).getInputStream();
+            CustomAudioPlayer.play(stream, audioResource.toString());
+        } catch (Exception e) {
+            playing = false;
+            currentIsCustom = false;
+            currentTrack = null;
+            SoundControlMod.LOGGER.warn("Could not load music resource for {}", id, e);
+        }
+    }
 
-        currentTrack = id;
-        currentSound = new PositionedSoundRecord(soundName, category,
-                volume, 1.0F, false, 0, ISound.AttenuationType.NONE, 0.0F, 0.0F, 0.0F);
-        currentSoundObserved = false;
-        handler.playSound(currentSound);
-        playing = true;
-        startGraceTicks = 20;
+    /** Resolve a sounds.json event to the actual selected OGG resource. */
+    private ResourceLocation resolveAudioResource(ResourceLocation soundEventId) throws Exception {
+        Minecraft mc = Minecraft.getMinecraft();
+        try {
+            net.minecraft.client.audio.SoundHandler soundHandler = mc.getSoundHandler();
+            java.lang.reflect.Field registryField;
+            try {
+                registryField = soundHandler.getClass().getDeclaredField("soundRegistry");
+            } catch (NoSuchFieldException e) {
+                registryField = soundHandler.getClass().getDeclaredField("field_147697_e");
+            }
+            registryField.setAccessible(true);
+            Object registry = registryField.get(soundHandler);
+            Object accessor = null;
+            try {
+                accessor = registry.getClass().getMethod("getObject", Object.class)
+                        .invoke(registry, soundEventId);
+            } catch (Exception ignored) {
+                for (java.lang.reflect.Method method : soundHandler.getClass().getMethods()) {
+                    if (method.getName().equals("getAccessor") && method.getParameterTypes().length == 1) {
+                        accessor = method.invoke(soundHandler, soundEventId);
+                        break;
+                    }
+                }
+            }
+            if (accessor != null) {
+                Object sound = accessor.getClass().getMethod("cloneEntry").invoke(accessor);
+                Object location = sound.getClass().getMethod("getSoundAsOggLocation").invoke(sound);
+                if (location instanceof ResourceLocation) return (ResourceLocation) location;
+            }
+        } catch (Exception ignored) {
+            // Fall back to the conventional sounds/<event path>.ogg layout.
+        }
+        String path = soundEventId.getResourcePath();
+        if (!path.endsWith(".ogg")) path += ".ogg";
+        if (!path.startsWith("sounds/")) path = "sounds/" + path;
+        return new ResourceLocation(soundEventId.getResourceDomain(), path);
     }
 
     public void stop() {
@@ -190,6 +234,17 @@ public final class BackgroundMusicManager {
         currentSoundObserved = false;
         startGraceTicks = 0;
         playing = false;
+    }
+
+    private void stopExternalMusic() {
+        Minecraft mc = Minecraft.getMinecraft();
+        net.minecraft.client.audio.SoundHandler handler = mc.getSoundHandler();
+        if (handler != null) {
+            for (ISound sound : new ArrayList<ISound>(externalMusicSounds)) {
+                if (sound != currentSound) handler.stopSound(sound);
+            }
+        }
+        externalMusicSounds.clear();
     }
 
     public void playNext() {
@@ -218,21 +273,18 @@ public final class BackgroundMusicManager {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !playing) return;
-
-        // Minecraft 1.12 pauses SoundHandler sources when the vanilla pause screen
-        // is opened. Keep the selected music source alive while a pausing GUI is up.
-        // This is deliberately limited to periods when our own player is active.
-        Minecraft client = Minecraft.getMinecraft();
-        if (!currentIsCustom && currentSound != null && client.currentScreen != null
-                && client.currentScreen.doesGuiPauseGame()) {
-            try {
-                client.getSoundHandler().resumeSounds();
-            } catch (Throwable ignored) {
-                // Some Forge mappings expose pause/resume differently; playback
-                // monitoring below will still detect a genuinely stopped source.
+        if (event.phase != TickEvent.Phase.END) return;
+        if (!playing) {
+            net.minecraft.client.audio.SoundHandler handler = Minecraft.getMinecraft().getSoundHandler();
+            if (handler != null) {
+                java.util.Iterator<ISound> iterator = externalMusicSounds.iterator();
+                while (iterator.hasNext()) {
+                    if (!handler.isSoundPlaying(iterator.next())) iterator.remove();
+                }
             }
+            return;
         }
+
 
         if (currentIsCustom) {
             if (CustomAudioPlayer.isLoading() || CustomAudioPlayer.isPlaying()) return;
@@ -280,10 +332,20 @@ public final class BackgroundMusicManager {
 
     @SubscribeEvent
     public void onPlaySound(PlaySoundEvent event) {
-        if (playing && suppressVanillaMusic && event.getSound() != null
-                && event.getSound() != currentSound
-                && event.getSound().getCategory() == SoundCategory.MUSIC) {
+        ISound sound = event.getSound();
+        if (sound == null) return;
+        SoundCategory category = sound.getCategory();
+        boolean musicCategory = category == SoundCategory.MUSIC || category == SoundCategory.RECORDS
+                || isMusicOrRecord(sound.getSoundLocation());
+        if (!musicCategory || sound == currentSound) return;
+
+        if (playing) {
+            // Block new menu/vanilla/mod music and records while a player track is active.
             event.setResultSound(null);
+        } else {
+            // Remember external sources so starting the player can stop music that
+            // began before the player was enabled (for example title-screen music).
+            externalMusicSounds.add(sound);
         }
     }
 
@@ -298,6 +360,4 @@ public final class BackgroundMusicManager {
         volume = Math.max(0.0F, Math.min(1.0F, value));
         if (currentIsCustom) CustomAudioPlayer.setVolume(volume);
     }
-    public boolean isSuppressVanillaMusic() { return suppressVanillaMusic; }
-    public void toggleSuppressVanillaMusic() { suppressVanillaMusic = !suppressVanillaMusic; }
 }
