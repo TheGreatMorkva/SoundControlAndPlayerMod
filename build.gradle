@@ -33,7 +33,6 @@ configurations {
 dependencies {
     embed 'com.googlecode.soundlibs:mp3spi:1.9.5.4'
     embed 'com.googlecode.soundlibs:vorbisspi:1.0.3.3'
-    compile.extendsFrom(embed)
 }
 
 // Bundle the Java Sound codecs so players do not need to install them separately.
