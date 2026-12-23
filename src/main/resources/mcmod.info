@@ -1,0 +1,12 @@
+[
+  {
+    "modid": "soundcontrolplayer",
+    "name": "Sound Control & Music Player",
+    "description": "Client-side sound engine controls and music player for Minecraft 1.12.2.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "authorList": ["CustomMod"],
+    "credits": "",
+    "clientSideOnly": true
+  }
+]
