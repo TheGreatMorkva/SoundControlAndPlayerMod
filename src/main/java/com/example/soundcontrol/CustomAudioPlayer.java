@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Plays user files independently from Minecraft's sounds.json registry. */
 public final class CustomAudioPlayer {
-    private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(r -> {
+    private static final ExecutorService LOADER = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "SoundControl-custom-audio");
         t.setDaemon(true);
         return t;

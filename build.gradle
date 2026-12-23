@@ -37,6 +37,10 @@ dependencies {
 
 // Bundle the Java Sound codecs so players do not need to install them separately.
 jar {
+    // Gradle 4.9 otherwise fails when two embedded codec JARs contain the same entry.
+    // The project's own classes/resources win; duplicate dependency entries are ignored.
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
     // Unpack embedded codec dependencies. Both MP3SPI and VorbisSPI ship the
     // same javazoom.spi.PropertiesContainer class, so keep one copy only.
     from({
