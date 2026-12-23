@@ -1,6 +1,6 @@
 # SoundControlAndPlayer
 
-Client-side Minecraft Forge 1.12.2 mod (Forge `14.23.5.2859`, Java 8).
+Client-side Minecraft Forge 1.12.2 mod (Forge `14.23.5.2847`, Java 8).
 
 ## Build on GitHub
 
