@@ -33,7 +33,10 @@ public class MusicPlayerGui extends GuiScreen {
         buttonList.add(new GuiButton(2, cx - 93, height - 55, 48, 20, tr("gui.soundcontrolplayer.stop", "Stop")));
         buttonList.add(new GuiButton(3, cx - 41, height - 55, 48, 20, tr("gui.soundcontrolplayer.next", "Next")));
         buttonList.add(new GuiButton(4, cx + 11, height - 55, 134, 20, tr("gui.soundcontrolplayer.loop", "Loop")));
-        buttonList.add(new GuiButton(5, cx - 145, height - 30, 90, 20, tr("gui.soundcontrolplayer.vanilla_music", "Vanilla music")));
+        GuiButton exclusiveAudio = new GuiButton(5, cx - 145, height - 30, 190, 20,
+                tr("gui.soundcontrolplayer.other_music_blocked", "Other music: blocked"));
+        exclusiveAudio.enabled = false;
+        buttonList.add(exclusiveAudio);
         buttonList.add(new GuiButton(6, cx + 55, height - 30, 90, 20, tr("gui.soundcontrolplayer.refresh", "Refresh")));
         filterTracks();
     }
@@ -66,7 +69,7 @@ public class MusicPlayerGui extends GuiScreen {
             case 2: manager.stop(); break;
             case 3: manager.playNext(); break;
             case 4: manager.cycleLoopMode(); break;
-            case 5: manager.toggleSuppressVanillaMusic(); break;
+            case 5: break; // Exclusive audio is always enabled while a player track runs.
             case 6: manager.refreshTracks(); filterTracks(); break;
             default: break;
         }
@@ -114,7 +117,7 @@ public class MusicPlayerGui extends GuiScreen {
         }
         int barX = width / 2 + 153;
         int listTop = 54;
-        int listBottom = height - 62;
+        int listBottom = height - 92;
         if (mouseButton == 0 && mouseX >= barX - 3 && mouseX <= barX + 9
                 && mouseY >= listTop && mouseY < listBottom) {
             draggingScrollbar = true;
@@ -123,7 +126,7 @@ public class MusicPlayerGui extends GuiScreen {
         }
         int left = width / 2 - 150;
         int top = 54;
-        int bottom = height - 62;
+        int bottom = height - 92;
         if (mouseButton == 0 && mouseX >= left && mouseX <= left + 300
                 && mouseY >= top && mouseY < bottom) {
             int index = scroll + (mouseY - top) / 18;
@@ -153,17 +156,17 @@ public class MusicPlayerGui extends GuiScreen {
     }
 
     private int maxScroll() {
-        int visible = Math.max(1, (height - 62 - 54) / 18);
+        int visible = Math.max(1, (height - 92 - 54) / 18);
         return Math.max(0, filtered.size() - visible);
     }
 
     private void scrollByPages(int pages) {
-        int visible = Math.max(1, (height - 62 - 54) / 18);
+        int visible = Math.max(1, (height - 92 - 54) / 18);
         scroll = Math.max(0, Math.min(maxScroll(), scroll + pages * visible));
     }
 
     private void setScrollFromMouse(int mouseY) {
-        int top = 54, bottom = height - 62;
+        int top = 54, bottom = height - 92;
         int trackHeight = Math.max(1, bottom - top);
         int visible = Math.max(1, trackHeight / 18);
         int thumbHeight = Math.max(18, trackHeight * visible / Math.max(1, filtered.size()));
@@ -198,7 +201,7 @@ public class MusicPlayerGui extends GuiScreen {
         drawCenteredString(fontRenderer, tr("gui.soundcontrolplayer.title", "Music Player") + " - " + current, cx, 10, 0xFFFFFF);
         search.drawTextBox();
 
-        int left = cx - 150, top = 54, bottom = height - 62;
+        int left = cx - 150, top = 54, bottom = height - 92;
         drawRect(left, top, left + 300, bottom, 0xAA101010);
         int visible = Math.max(1, (bottom - top) / 18);
         for (int i = 0; i < visible && scroll + i < filtered.size(); i++) {
@@ -231,8 +234,7 @@ public class MusicPlayerGui extends GuiScreen {
 
         buttonList.get(3).displayString = tr("gui.soundcontrolplayer.loop", "Loop") + ": "
                 + tr("gui.soundcontrolplayer.loop." + manager.getLoopMode().name().toLowerCase(Locale.ROOT), manager.getLoopMode().label);
-        buttonList.get(4).displayString = tr("gui.soundcontrolplayer.vanilla", "Vanilla") + ": "
-                + tr(manager.isSuppressVanillaMusic() ? "gui.soundcontrolplayer.muted" : "gui.soundcontrolplayer.on", manager.isSuppressVanillaMusic() ? "Muted" : "On");
+        buttonList.get(4).displayString = tr("gui.soundcontrolplayer.other_music_blocked", "Other music: blocked");
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 

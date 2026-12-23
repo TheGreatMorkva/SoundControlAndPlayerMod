@@ -27,3 +27,4 @@ gui.soundcontrolplayer.track.end=The End music
 gui.soundcontrolplayer.track.nether=Nether music
 gui.soundcontrolplayer.track.record=Record
 gui.soundcontrolplayer.custom_hint=Custom files: config/SoundControlAndPlayer/music
+gui.soundcontrolplayer.other_music_blocked=Other music: blocked

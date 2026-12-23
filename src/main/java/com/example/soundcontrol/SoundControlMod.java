@@ -4,6 +4,7 @@ import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
+import net.minecraftforge.fml.common.FMLCommonHandler;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -18,7 +19,11 @@ public class SoundControlMod {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         KeybindHandler.register();
-        MinecraftForge.EVENT_BUS.register(new KeybindHandler());
+        KeybindHandler keybindHandler = new KeybindHandler();
+        // ClientTickEvent is posted on the FML event bus (including title/menu screens).
+        FMLCommonHandler.instance().bus().register(keybindHandler);
+        FMLCommonHandler.instance().bus().register(BackgroundMusicManager.INSTANCE);
+        // PlaySoundEvent is a Forge bus event; keep this registration for audio exclusivity.
         MinecraftForge.EVENT_BUS.register(BackgroundMusicManager.INSTANCE);
         ClientCommandHandler.instance.registerCommand(new CommandReloadSound());
         ClientCommandHandler.instance.registerCommand(new CommandMusicPlayer());

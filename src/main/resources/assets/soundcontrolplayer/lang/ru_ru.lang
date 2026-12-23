@@ -27,3 +27,4 @@ gui.soundcontrolplayer.track.end=Музыка Края
 gui.soundcontrolplayer.track.nether=Музыка Нижнего мира
 gui.soundcontrolplayer.track.record=Пластинка
 gui.soundcontrolplayer.custom_hint=Свои файлы: config/SoundControlAndPlayer/music
+gui.soundcontrolplayer.other_music_blocked=Другая музыка: отключена
