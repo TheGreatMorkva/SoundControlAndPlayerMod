@@ -33,10 +33,7 @@ public class MusicPlayerGui extends GuiScreen {
         buttonList.add(new GuiButton(2, cx - 93, height - 55, 48, 20, tr("gui.soundcontrolplayer.stop", "Stop")));
         buttonList.add(new GuiButton(3, cx - 41, height - 55, 48, 20, tr("gui.soundcontrolplayer.next", "Next")));
         buttonList.add(new GuiButton(4, cx + 11, height - 55, 134, 20, tr("gui.soundcontrolplayer.loop", "Loop")));
-        GuiButton exclusiveAudio = new GuiButton(5, cx - 145, height - 30, 190, 20,
-                tr("gui.soundcontrolplayer.other_music_blocked", "Other music: blocked"));
-        exclusiveAudio.enabled = false;
-        buttonList.add(exclusiveAudio);
+        buttonList.add(new GuiButton(5, cx - 145, height - 30, 90, 20, tr("gui.soundcontrolplayer.vanilla_music", "Vanilla music")));
         buttonList.add(new GuiButton(6, cx + 55, height - 30, 90, 20, tr("gui.soundcontrolplayer.refresh", "Refresh")));
         filterTracks();
     }
@@ -69,7 +66,7 @@ public class MusicPlayerGui extends GuiScreen {
             case 2: manager.stop(); break;
             case 3: manager.playNext(); break;
             case 4: manager.cycleLoopMode(); break;
-            case 5: break; // Exclusive audio is always enabled while a player track runs.
+            case 5: manager.toggleSuppressVanillaMusic(); break;
             case 6: manager.refreshTracks(); filterTracks(); break;
             default: break;
         }
@@ -234,7 +231,8 @@ public class MusicPlayerGui extends GuiScreen {
 
         buttonList.get(3).displayString = tr("gui.soundcontrolplayer.loop", "Loop") + ": "
                 + tr("gui.soundcontrolplayer.loop." + manager.getLoopMode().name().toLowerCase(Locale.ROOT), manager.getLoopMode().label);
-        buttonList.get(4).displayString = tr("gui.soundcontrolplayer.other_music_blocked", "Other music: blocked");
+        buttonList.get(4).displayString = tr("gui.soundcontrolplayer.vanilla", "Vanilla") + ": "
+                + tr(manager.isSuppressVanillaMusic() ? "gui.soundcontrolplayer.muted" : "gui.soundcontrolplayer.on", manager.isSuppressVanillaMusic() ? "Muted" : "On");
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 

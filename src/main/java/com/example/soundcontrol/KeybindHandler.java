@@ -12,7 +12,6 @@ import org.lwjgl.input.Keyboard;
 public class KeybindHandler {
     private static KeyBinding keyReloadSound;
     private static KeyBinding keyOpenPlayer;
-    private static boolean openKeyWasDown;
 
     public static void register() {
         keyReloadSound = new KeyBinding(translate("key.soundcontrolplayer.reload", "Reload Sound Engine"),
@@ -37,13 +36,10 @@ public class KeybindHandler {
             SoundReloader.reloadSoundSystem(true);
         }
 
-        // isPressed() depends on Minecraft's key-press queue, which some title-screen
-        // and child-menu screens consume before the client tick. Poll the registered
-        // binding's physical state and detect a fresh press instead. This keeps user
-        // key rebinding working and also works with no player/world loaded.
-        boolean openKeyDown = keyOpenPlayer.isKeyDown();
-        boolean openPressed = openKeyDown && !openKeyWasDown;
-        openKeyWasDown = openKeyDown;
+        // Poll on the client tick rather than relying on KeyInputEvent: in 1.12.2
+        // the latter is not consistently delivered by every menu implementation.
+        // This also allows opening the player from the title screen and pause menu.
+        boolean openPressed = keyOpenPlayer.isPressed();
         if (openPressed && !(mc.currentScreen instanceof GuiChat)
                 && !(mc.currentScreen instanceof MusicPlayerGui)) {
             mc.displayGuiScreen(new MusicPlayerGui());
