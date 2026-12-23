@@ -37,13 +37,23 @@ dependencies {
 
 // Bundle the Java Sound codecs so players do not need to install them separately.
 jar {
-    // Keep the project's combined Java Sound provider descriptors. The embedded
-    // codec JARs contain their own copies, which otherwise collide during reobfJar.
+    // Unpack embedded codec dependencies. Both MP3SPI and VorbisSPI ship the
+    // same javazoom.spi.PropertiesContainer class, so keep one copy only.
     from({
         configurations.embed.collect { it.isDirectory() ? it : zipTree(it) }
     }) {
         exclude 'META-INF/services/**'
+        exclude 'javazoom/spi/PropertiesContainer.class'
     }
+
+    // Restore the shared class from MP3SPI once; VorbisSPI can use the same API.
+    from({
+        configurations.embed.findAll { it.name.startsWith('mp3spi-') }
+                .collect { zipTree(it) }
+    }) {
+        include 'javazoom/spi/PropertiesContainer.class'
+    }
+
     exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
 }
 
