@@ -31,6 +31,12 @@ configurations {
 }
 
 dependencies {
+    // The readers are imported directly by CustomAudioPlayer, so they must be
+    // available on compileJava's classpath as well as embedded in the final JAR.
+    compile 'com.googlecode.soundlibs:mp3spi:1.9.5.4'
+    compile 'com.googlecode.soundlibs:vorbisspi:1.0.3.3'
+
+    // Keep the same artifacts in the fat-JAR packaging configuration.
     embed 'com.googlecode.soundlibs:mp3spi:1.9.5.4'
     embed 'com.googlecode.soundlibs:vorbisspi:1.0.3.3'
 }
