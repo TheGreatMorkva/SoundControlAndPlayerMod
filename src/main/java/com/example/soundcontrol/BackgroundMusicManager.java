@@ -2,6 +2,8 @@ package com.example.soundcontrol;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
+import net.minecraft.client.audio.Sound;
+import net.minecraft.client.audio.SoundEventAccessor;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvent;
@@ -184,43 +186,21 @@ public final class BackgroundMusicManager {
         }
     }
 
-    /** Resolve a sounds.json event to the actual selected OGG resource. */
+    /** Resolve a sounds.json event exactly as Minecraft's SoundHandler does. */
     private ResourceLocation resolveAudioResource(ResourceLocation soundEventId) throws Exception {
         Minecraft mc = Minecraft.getMinecraft();
-        try {
-            net.minecraft.client.audio.SoundHandler soundHandler = mc.getSoundHandler();
-            java.lang.reflect.Field registryField;
-            try {
-                registryField = soundHandler.getClass().getDeclaredField("soundRegistry");
-            } catch (NoSuchFieldException e) {
-                registryField = soundHandler.getClass().getDeclaredField("field_147697_e");
-            }
-            registryField.setAccessible(true);
-            Object registry = registryField.get(soundHandler);
-            Object accessor = null;
-            try {
-                accessor = registry.getClass().getMethod("getObject", Object.class)
-                        .invoke(registry, soundEventId);
-            } catch (Exception ignored) {
-                for (java.lang.reflect.Method method : soundHandler.getClass().getMethods()) {
-                    if (method.getName().equals("getAccessor") && method.getParameterTypes().length == 1) {
-                        accessor = method.invoke(soundHandler, soundEventId);
-                        break;
-                    }
-                }
-            }
-            if (accessor != null) {
-                Object sound = accessor.getClass().getMethod("cloneEntry").invoke(accessor);
-                Object location = sound.getClass().getMethod("getSoundAsOggLocation").invoke(sound);
-                if (location instanceof ResourceLocation) return (ResourceLocation) location;
-            }
-        } catch (Exception ignored) {
-            // Fall back to the conventional sounds/<event path>.ogg layout.
+        SoundEventAccessor accessor = mc.getSoundHandler().getAccessor(soundEventId);
+        if (accessor == null) {
+            throw new java.io.FileNotFoundException("No sound event accessor registered for " + soundEventId);
         }
-        String path = soundEventId.getResourcePath();
-        if (!path.endsWith(".ogg")) path += ".ogg";
-        if (!path.startsWith("sounds/")) path = "sounds/" + path;
-        return new ResourceLocation(soundEventId.getResourceDomain(), path);
+
+        // SoundEvent#getSoundName is an event identifier, not an audio file path.
+        // The accessor chooses the actual weighted entry (e.g. one of nether1..nether3).
+        Sound sound = accessor.cloneEntry();
+        if (sound == null || sound == net.minecraft.client.audio.SoundHandler.MISSING_SOUND) {
+            throw new java.io.FileNotFoundException("Sound event has no playable entries: " + soundEventId);
+        }
+        return sound.getSoundAsOggLocation();
     }
 
     public void stop() {
