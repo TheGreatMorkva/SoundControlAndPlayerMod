@@ -19,6 +19,9 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
+import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
 
 public final class BackgroundMusicManager {
     public static final BackgroundMusicManager INSTANCE = new BackgroundMusicManager();
@@ -39,6 +42,9 @@ public final class BackgroundMusicManager {
     private float volume = 1.0F;
     private boolean suppressVanillaMusic = true;
     private int startGraceTicks;
+    private boolean currentSoundObserved;
+    private boolean currentIsCustom;
+    private final Map<ResourceLocation, File> customFiles = new HashMap<ResourceLocation, File>();
 
     private BackgroundMusicManager() {}
 
@@ -85,9 +91,38 @@ public final class BackgroundMusicManager {
                 SoundControlMod.LOGGER.debug("Could not inspect SoundHandler sound registry", second);
             }
         }
+        customFiles.clear();
+        File customDir = getCustomMusicDirectory();
+        File[] files = customDir.listFiles();
+        if (files != null) {
+            java.util.Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+            int customIndex = 0;
+            for (File file : files) {
+                if (file.isFile() && isSupportedCustomFile(file)) {
+                    String stableId = Integer.toHexString(file.getName().toLowerCase(Locale.ROOT).hashCode());
+                    ResourceLocation customId = new ResourceLocation("soundcontrolplayer", "custom_" + stableId);
+                    customIndex++;
+                    customFiles.put(customId, file);
+                    found.add(customId);
+                }
+            }
+        }
         tracks.clear();
         tracks.addAll(found);
     }
+
+    public File getCustomMusicDirectory() {
+        File dir = new File(Minecraft.getMinecraft().mcDataDir, "config/SoundControlAndPlayer/music");
+        if (!dir.exists() && !dir.mkdirs()) SoundControlMod.LOGGER.warn("Could not create custom music directory: {}", dir);
+        return dir;
+    }
+
+    private boolean isSupportedCustomFile(File file) {
+        String name = file.getName().toLowerCase(Locale.ROOT);
+        return name.endsWith(".ogg") || name.endsWith(".mp3") || name.endsWith(".wav");
+    }
+
+    public File getCustomFile(ResourceLocation id) { return customFiles.get(id); }
 
     private boolean isMusicOrRecord(ResourceLocation id) {
         String path = id.getResourcePath().toLowerCase(Locale.ROOT);
@@ -106,25 +141,54 @@ public final class BackgroundMusicManager {
 
     public void play(ResourceLocation id) {
         if (id == null) return;
-        SoundEvent event = ForgeRegistries.SOUND_EVENTS.getValue(id);
-        if (event == null) {
-            event = new SoundEvent(id);
+        Minecraft mc = Minecraft.getMinecraft();
+        net.minecraft.client.audio.SoundHandler handler = mc.getSoundHandler();
+        if (handler == null) return;
+
+        // Repeated clicks on the already-playing row must not create another sound source.
+        if (playing && id.equals(currentTrack)) {
+            if (currentIsCustom ? (CustomAudioPlayer.isPlaying() || CustomAudioPlayer.isLoading())
+                    : currentSound != null && handler.isSoundPlaying(currentSound)) return;
         }
+
         stop();
+        File customFile = customFiles.get(id);
+        if (customFile != null) {
+            currentTrack = id;
+            currentIsCustom = true;
+            currentSound = null;
+            playing = true;
+            currentSoundObserved = true;
+            CustomAudioPlayer.setVolume(volume);
+            CustomAudioPlayer.play(customFile);
+            return;
+        }
+        currentIsCustom = false;
+        SoundEvent event = ForgeRegistries.SOUND_EVENTS.getValue(id);
+        ResourceLocation soundName = event == null ? id : event.getSoundName();
+        SoundCategory category = id.getResourcePath().toLowerCase(Locale.ROOT).startsWith("music.")
+                || id.getResourcePath().toLowerCase(Locale.ROOT).startsWith("music/")
+                ? SoundCategory.MUSIC : SoundCategory.RECORDS;
+
         currentTrack = id;
-        currentSound = new PositionedSoundRecord(event.getSoundName(), SoundCategory.RECORDS,
+        currentSound = new PositionedSoundRecord(soundName, category,
                 volume, 1.0F, false, 0, ISound.AttenuationType.NONE, 0.0F, 0.0F, 0.0F);
-        Minecraft.getMinecraft().getSoundHandler().playSound(currentSound);
+        currentSoundObserved = false;
+        handler.playSound(currentSound);
         playing = true;
-        startGraceTicks = 10;
+        startGraceTicks = 20;
     }
 
     public void stop() {
+        CustomAudioPlayer.stop();
+        currentIsCustom = false;
         Minecraft mc = Minecraft.getMinecraft();
         if (currentSound != null && mc.getSoundHandler() != null) {
             mc.getSoundHandler().stopSound(currentSound);
         }
         currentSound = null;
+        currentSoundObserved = false;
+        startGraceTicks = 0;
         playing = false;
     }
 
@@ -154,20 +218,48 @@ public final class BackgroundMusicManager {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !playing || currentSound == null) return;
+        if (event.phase != TickEvent.Phase.END || !playing) return;
+        if (currentIsCustom) {
+            if (CustomAudioPlayer.isLoading() || CustomAudioPlayer.isPlaying()) return;
+            if (CustomAudioPlayer.hasFailed()) {
+                SoundControlMod.LOGGER.warn("Custom music playback failed; stopping instead of skipping: {}", currentTrack);
+                stop();
+                return;
+            }
+            onCurrentTrackFinished();
+            return;
+        }
+        if (currentSound == null) return;
         if (startGraceTicks > 0) {
             startGraceTicks--;
             return;
         }
-        if (!Minecraft.getMinecraft().getSoundHandler().isSoundPlaying(currentSound)) {
-            if (loopMode == LoopMode.OFF) {
-                playing = false;
-                currentSound = null;
-            } else if (loopMode == LoopMode.LOOP_ONE) {
-                play(currentTrack);
-            } else {
-                playNext();
-            }
+        boolean soundIsPlaying = Minecraft.getMinecraft().getSoundHandler().isSoundPlaying(currentSound);
+        if (soundIsPlaying) {
+            currentSoundObserved = true;
+            return;
+        }
+
+        // A missing/invalid sounds.json entry must not be mistaken for a finished song;
+        // otherwise the playlist races through failed entries and can start several tracks.
+        if (!currentSoundObserved) {
+            SoundControlMod.LOGGER.warn("Music track did not start: {}", currentTrack);
+            currentSound = null;
+            playing = false;
+            return;
+        }
+        onCurrentTrackFinished();
+    }
+
+    private void onCurrentTrackFinished() {
+        if (loopMode == LoopMode.OFF) {
+            currentSound = null;
+            currentIsCustom = false;
+            playing = false;
+        } else if (loopMode == LoopMode.LOOP_ONE) {
+            play(currentTrack);
+        } else {
+            playNext();
         }
     }
 
@@ -186,8 +278,10 @@ public final class BackgroundMusicManager {
     public void cycleLoopMode() { loopMode = loopMode.next(); }
     public float getVolume() { return volume; }
     public void setVolume(float value) {
+        // Apply to the next start. Restarting on every slider movement caused rapid
+        // stop/start requests and could leave overlapping sources in SoundSystem.
         volume = Math.max(0.0F, Math.min(1.0F, value));
-        if (playing && currentTrack != null) play(currentTrack);
+        if (currentIsCustom) CustomAudioPlayer.setVolume(volume);
     }
     public boolean isSuppressVanillaMusic() { return suppressVanillaMusic; }
     public void toggleSuppressVanillaMusic() { suppressVanillaMusic = !suppressVanillaMusic; }

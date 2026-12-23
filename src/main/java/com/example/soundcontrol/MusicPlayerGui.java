@@ -4,6 +4,7 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.client.resources.I18n;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
@@ -18,6 +19,7 @@ public class MusicPlayerGui extends GuiScreen {
     private int scroll;
     private int selected = -1;
     private int volumeDrag = -1;
+    private boolean draggingScrollbar;
 
     @Override
     public void initGui() {
@@ -27,12 +29,12 @@ public class MusicPlayerGui extends GuiScreen {
         search = new GuiTextField(0, fontRenderer, cx - 145, 28, 290, 18);
         search.setMaxStringLength(100);
         buttonList.clear();
-        buttonList.add(new GuiButton(1, cx - 145, height - 55, 48, 20, "Play"));
-        buttonList.add(new GuiButton(2, cx - 93, height - 55, 48, 20, "Stop"));
-        buttonList.add(new GuiButton(3, cx - 41, height - 55, 48, 20, "Next"));
-        buttonList.add(new GuiButton(4, cx + 11, height - 55, 134, 20, "Loop"));
-        buttonList.add(new GuiButton(5, cx - 145, height - 30, 90, 20, "Vanilla music"));
-        buttonList.add(new GuiButton(6, cx + 55, height - 30, 90, 20, "Refresh"));
+        buttonList.add(new GuiButton(1, cx - 145, height - 55, 48, 20, tr("gui.soundcontrolplayer.play", "Play")));
+        buttonList.add(new GuiButton(2, cx - 93, height - 55, 48, 20, tr("gui.soundcontrolplayer.stop", "Stop")));
+        buttonList.add(new GuiButton(3, cx - 41, height - 55, 48, 20, tr("gui.soundcontrolplayer.next", "Next")));
+        buttonList.add(new GuiButton(4, cx + 11, height - 55, 134, 20, tr("gui.soundcontrolplayer.loop", "Loop")));
+        buttonList.add(new GuiButton(5, cx - 145, height - 30, 90, 20, tr("gui.soundcontrolplayer.vanilla_music", "Vanilla music")));
+        buttonList.add(new GuiButton(6, cx + 55, height - 30, 90, 20, tr("gui.soundcontrolplayer.refresh", "Refresh")));
         filterTracks();
     }
 
@@ -76,6 +78,22 @@ public class MusicPlayerGui extends GuiScreen {
             filterTracks();
             return;
         }
+        if (keyCode == Keyboard.KEY_PRIOR) {
+            scrollByPages(-1);
+            return;
+        }
+        if (keyCode == Keyboard.KEY_NEXT) {
+            scrollByPages(1);
+            return;
+        }
+        if (keyCode == Keyboard.KEY_HOME) {
+            scroll = 0;
+            return;
+        }
+        if (keyCode == Keyboard.KEY_END) {
+            scroll = maxScroll();
+            return;
+        }
         if (keyCode == Keyboard.KEY_RETURN && selected >= 0 && selected < filtered.size()) {
             BackgroundMusicManager.INSTANCE.play(filtered.get(selected));
             return;
@@ -93,6 +111,15 @@ public class MusicPlayerGui extends GuiScreen {
         search.mouseClicked(mouseX, mouseY, mouseButton);
         if (mouseButton == 0 && mouseY >= height - 80 && mouseY <= height - 68) {
             setVolumeFromMouse(mouseX);
+        }
+        int barX = width / 2 + 153;
+        int listTop = 54;
+        int listBottom = height - 62;
+        if (mouseButton == 0 && mouseX >= barX - 3 && mouseX <= barX + 9
+                && mouseY >= listTop && mouseY < listBottom) {
+            draggingScrollbar = true;
+            setScrollFromMouse(mouseY);
+            return;
         }
         int left = width / 2 - 150;
         int top = 54;
@@ -112,10 +139,37 @@ public class MusicPlayerGui extends GuiScreen {
 
     @Override
     protected void mouseClickMove(int mouseX, int mouseY, int clickedMouseButton, long timeSinceLastClick) {
+        if (draggingScrollbar && clickedMouseButton == 0) setScrollFromMouse(mouseY);
         if (clickedMouseButton == 0 && mouseY >= height - 80 && mouseY <= height - 68) {
             setVolumeFromMouse(mouseX);
         }
         super.mouseClickMove(mouseX, mouseY, clickedMouseButton, timeSinceLastClick);
+    }
+
+    @Override
+    protected void mouseReleased(int mouseX, int mouseY, int state) {
+        draggingScrollbar = false;
+        super.mouseReleased(mouseX, mouseY, state);
+    }
+
+    private int maxScroll() {
+        int visible = Math.max(1, (height - 62 - 54) / 18);
+        return Math.max(0, filtered.size() - visible);
+    }
+
+    private void scrollByPages(int pages) {
+        int visible = Math.max(1, (height - 62 - 54) / 18);
+        scroll = Math.max(0, Math.min(maxScroll(), scroll + pages * visible));
+    }
+
+    private void setScrollFromMouse(int mouseY) {
+        int top = 54, bottom = height - 62;
+        int trackHeight = Math.max(1, bottom - top);
+        int visible = Math.max(1, trackHeight / 18);
+        int thumbHeight = Math.max(18, trackHeight * visible / Math.max(1, filtered.size()));
+        thumbHeight = Math.min(trackHeight, thumbHeight);
+        float fraction = (mouseY - top - thumbHeight / 2.0F) / Math.max(1.0F, trackHeight - thumbHeight);
+        scroll = Math.max(0, Math.min(maxScroll(), Math.round(maxScroll() * fraction)));
     }
 
     private void setVolumeFromMouse(int mouseX) {
@@ -130,9 +184,7 @@ public class MusicPlayerGui extends GuiScreen {
         super.handleMouseInput();
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0) {
-            int visible = Math.max(1, (height - 62 - 54) / 18);
-            int max = Math.max(0, filtered.size() - visible);
-            scroll = Math.max(0, Math.min(max, scroll + (wheel > 0 ? -2 : 2)));
+            scroll = Math.max(0, Math.min(maxScroll(), scroll + (wheel > 0 ? -2 : 2)));
         }
     }
 
@@ -141,9 +193,9 @@ public class MusicPlayerGui extends GuiScreen {
         drawDefaultBackground();
         int cx = width / 2;
         BackgroundMusicManager manager = BackgroundMusicManager.INSTANCE;
-        String current = manager.getCurrentTrack() == null ? "Nothing playing"
-                : manager.getCurrentTrack().toString();
-        drawCenteredString(fontRenderer, "Music Player - " + current, cx, 10, 0xFFFFFF);
+        String current = manager.getCurrentTrack() == null ? tr("gui.soundcontrolplayer.nothing_playing", "Nothing playing")
+                : displayTrackName(manager.getCurrentTrack());
+        drawCenteredString(fontRenderer, tr("gui.soundcontrolplayer.title", "Music Player") + " - " + current, cx, 10, 0xFFFFFF);
         search.drawTextBox();
 
         int left = cx - 150, top = 54, bottom = height - 62;
@@ -157,19 +209,73 @@ public class MusicPlayerGui extends GuiScreen {
             if (id.equals(manager.getCurrentTrack()) && manager.isPlaying()) {
                 drawRect(left + 1, y, left + 3, y + 18, 0xFF55FF55);
             }
-            String label = id.toString();
+            String label = displayTrackName(id);
             fontRenderer.drawString(fontRenderer.trimStringToWidth(label, 288), left + 6, y + 5, 0xFFFFFF);
         }
 
-        drawString(fontRenderer, "Volume", cx - 145, height - 77, 0xFFFFFF);
+        int barX = cx + 153;
+        int trackHeight = Math.max(1, bottom - top);
+        drawRect(barX, top, barX + 5, bottom, 0xFF444444);
+        if (filtered.size() > visible) {
+            int thumbHeight = Math.max(18, trackHeight * visible / filtered.size());
+            int thumbY = top + (trackHeight - thumbHeight) * scroll / Math.max(1, maxScroll());
+            drawRect(barX - 1, thumbY, barX + 6, thumbY + thumbHeight, 0xFFBBBBBB);
+        } else {
+            drawRect(barX - 1, top, barX + 6, bottom, 0xFF888888);
+        }
+        drawString(fontRenderer, tr("gui.soundcontrolplayer.volume", "Volume"), cx - 145, height - 77, 0xFFFFFF);
         int vx = cx - 90, vy = height - 76, vw = 235;
         drawRect(vx, vy, vx + vw, vy + 5, 0xFF555555);
         drawRect(vx, vy, vx + Math.round(vw * manager.getVolume()), vy + 5, 0xFF55AAFF);
         drawString(fontRenderer, Math.round(manager.getVolume() * 100) + "%", vx + vw + 5, vy - 4, 0xFFFFFF);
 
-        buttonList.get(3).displayString = "Loop: " + manager.getLoopMode().label;
-        buttonList.get(4).displayString = "Vanilla: " + (manager.isSuppressVanillaMusic() ? "Muted" : "On");
+        buttonList.get(3).displayString = tr("gui.soundcontrolplayer.loop", "Loop") + ": "
+                + I18n.format("gui.soundcontrolplayer.loop." + manager.getLoopMode().name().toLowerCase(Locale.ROOT));
+        buttonList.get(4).displayString = tr("gui.soundcontrolplayer.vanilla", "Vanilla") + ": "
+                + I18n.format(manager.isSuppressVanillaMusic() ? "gui.soundcontrolplayer.muted" : "gui.soundcontrolplayer.on");
         super.drawScreen(mouseX, mouseY, partialTicks);
+    }
+
+
+    private String tr(String key, String fallback) {
+        return I18n.hasKey(key) ? I18n.format(key) : fallback;
+    }
+
+    private String displayTrackName(ResourceLocation id) {
+        java.io.File custom = BackgroundMusicManager.INSTANCE.getCustomFile(id);
+        if (custom != null) return "[Custom] " + custom.getName();
+        String path = id.getResourcePath();
+        if ("minecraft".equals(id.getResourceDomain())) {
+            if (path.startsWith("music.")) {
+                String name = path.substring("music.".length());
+                switch (name) {
+                    case "game": return tr("gui.soundcontrolplayer.track.game", "In-game music");
+                    case "menu": return tr("gui.soundcontrolplayer.track.menu", "Main menu music");
+                    case "creative": return tr("gui.soundcontrolplayer.track.creative", "Creative mode music");
+                    case "credits": return tr("gui.soundcontrolplayer.track.credits", "Credits music");
+                    case "dragon": return tr("gui.soundcontrolplayer.track.dragon", "Ender Dragon music");
+                    case "end": return tr("gui.soundcontrolplayer.track.end", "The End music");
+                    case "nether": return tr("gui.soundcontrolplayer.track.nether", "Nether music");
+                    default: break;
+                }
+            }
+            if (path.startsWith("record.")) {
+                return tr("gui.soundcontrolplayer.track.record", "Record") + ": "
+                        + titleCase(path.substring("record.".length()));
+            }
+        }
+        return titleCase(id.getResourceDomain() + " / " + path.replace('.', ' ').replace('/', ' '));
+    }
+
+    private String titleCase(String value) {
+        StringBuilder result = new StringBuilder();
+        boolean upper = true;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            result.append(upper ? Character.toUpperCase(c) : c);
+            upper = Character.isWhitespace(c) || c == '_' || c == '-';
+        }
+        return result.toString().replace('_', ' ').replace('-', ' ');
     }
 
     @Override
