@@ -219,6 +219,21 @@ public final class BackgroundMusicManager {
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !playing) return;
+
+        // Minecraft 1.12 pauses SoundHandler sources when the vanilla pause screen
+        // is opened. Keep the selected music source alive while a pausing GUI is up.
+        // This is deliberately limited to periods when our own player is active.
+        Minecraft client = Minecraft.getMinecraft();
+        if (!currentIsCustom && currentSound != null && client.currentScreen != null
+                && client.currentScreen.doesGuiPauseGame()) {
+            try {
+                client.getSoundHandler().resumeSounds();
+            } catch (Throwable ignored) {
+                // Some Forge mappings expose pause/resume differently; playback
+                // monitoring below will still detect a genuinely stopped source.
+            }
+        }
+
         if (currentIsCustom) {
             if (CustomAudioPlayer.isLoading() || CustomAudioPlayer.isPlaying()) return;
             if (CustomAudioPlayer.hasFailed()) {

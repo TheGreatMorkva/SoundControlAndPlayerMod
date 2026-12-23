@@ -230,9 +230,9 @@ public class MusicPlayerGui extends GuiScreen {
         drawString(fontRenderer, Math.round(manager.getVolume() * 100) + "%", vx + vw + 5, vy - 4, 0xFFFFFF);
 
         buttonList.get(3).displayString = tr("gui.soundcontrolplayer.loop", "Loop") + ": "
-                + I18n.format("gui.soundcontrolplayer.loop." + manager.getLoopMode().name().toLowerCase(Locale.ROOT));
+                + tr("gui.soundcontrolplayer.loop." + manager.getLoopMode().name().toLowerCase(Locale.ROOT), manager.getLoopMode().label);
         buttonList.get(4).displayString = tr("gui.soundcontrolplayer.vanilla", "Vanilla") + ": "
-                + I18n.format(manager.isSuppressVanillaMusic() ? "gui.soundcontrolplayer.muted" : "gui.soundcontrolplayer.on");
+                + tr(manager.isSuppressVanillaMusic() ? "gui.soundcontrolplayer.muted" : "gui.soundcontrolplayer.on", manager.isSuppressVanillaMusic() ? "Muted" : "On");
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 
