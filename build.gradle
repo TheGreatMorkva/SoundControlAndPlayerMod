@@ -37,8 +37,12 @@ dependencies {
 
 // Bundle the Java Sound codecs so players do not need to install them separately.
 jar {
-    from {
+    // Keep the project's combined Java Sound provider descriptors. The embedded
+    // codec JARs contain their own copies, which otherwise collide during reobfJar.
+    from({
         configurations.embed.collect { it.isDirectory() ? it : zipTree(it) }
+    }) {
+        exclude 'META-INF/services/**'
     }
     exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
 }
